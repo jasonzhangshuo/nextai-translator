@@ -81,7 +81,7 @@
     "lru-cache": "^10.0.1",
     "prism-react-renderer": "^2.3.0",
     "qs": "^6.11.2",
-    "rc-field-form": "^1.36.0",
+    "rc-field-form": "^2.7.1",
     "react": "^18.2.0",
     "react-code-block": "^1.0.0",
     "react-copy-to-clipboard": "^5.1.0",
