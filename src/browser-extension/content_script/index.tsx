@@ -19,6 +19,7 @@ import { type ReferenceElement } from '@floating-ui/dom'
 import InnerContainer from './InnerContainer'
 import TitleBar from './TitleBar'
 import { setExternalOriginalText } from '@/common/store'
+import { initPageTranslator } from './page-translator'
 
 let root: Root | null = null
 const generateId = createGenerateId()
@@ -243,6 +244,9 @@ async function main() {
     const settings = await utils.getSettings()
 
     await bindHotKey(settings.hotkey)
+
+    // 初始化整页双语翻译悬浮球
+    initPageTranslator()
 }
 
 export async function bindHotKey(hotkey_: string | undefined) {
