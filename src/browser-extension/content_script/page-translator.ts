@@ -203,10 +203,17 @@ function injectStyles() {
             word-wrap: break-word;
             animation: __nextai-fadeIn 0.3s ease;
         }
+        /* 深色模式 - 通过 JS 动态添加的类 */
+        .${TRANSLATED_CLASS}.__nextai-dark {
+            background: linear-gradient(135deg, rgba(102, 126, 234, 0.15), rgba(118, 75, 162, 0.15));
+            color: #e0e0e0 !important;
+            border-left-color: #8b9cf7;
+        }
+        /* 系统级深色模式兜底 */
         @media (prefers-color-scheme: dark) {
-            .${TRANSLATED_CLASS} {
-                background: linear-gradient(135deg, rgba(102, 126, 234, 0.12), rgba(118, 75, 162, 0.12));
-                color: #ccc;
+            .${TRANSLATED_CLASS}:not(.__nextai-light) {
+                background: linear-gradient(135deg, rgba(102, 126, 234, 0.15), rgba(118, 75, 162, 0.15));
+                color: #e0e0e0 !important;
                 border-left-color: #8b9cf7;
             }
         }
@@ -702,17 +709,88 @@ async function callLLM(
 async function translateText(text: string, signal: AbortSignal): Promise<string> {
     const settings = await getSettings()
     const targetLang = settings.defaultTargetLanguage || 'zh-Hans'
-    return callLLM(
-        `You are a professional translator. Translate the following text to ${targetLang}. Only output the translation, nothing else. Keep the original formatting. Do not add any explanation.`,
-        text,
-        signal
-    )
+
+    // 根据目标语言选择合适的提示词风格
+    const isChinese = ['zh-Hans', 'zh-Hant', 'yue'].includes(targetLang)
+
+    const rolePrompt = isChinese
+        ? `你是一位兼具思想深度和中文表达功力的翻译者。你的任务是将以下英文内容翻译成地道、有力、读起来像中文母语作者写出来的文章。
+
+核心目标：让读者读中文译文时，获得和读英文原文一样的思维冲击力和阅读节奏感。翻译不是换一种语言说同样的话，而是用中文重新"写"出同样的意思。
+
+翻译规则：
+
+1. 句式重构，拒绝翻译腔
+   - 不要逐句对照翻译。英文的长句要拆成中文的短句，英文的被动句要转成主动句。
+   - 英文习惯先说结论再解释，中文有时需要先铺垫再亮观点——根据语境灵活调整语序。
+   - 如果直译会让中文读者皱眉，就大胆意译。忠实的是意思，不是句法。
+
+2. 保持原文的节奏和力量感
+   - 原文如果一句话独占一段，译文也应该一句话独占一段，保留那种"掷地有声"的效果。
+   - 原文如果连续用短句制造冲击，译文也要用短句，不要合并成一个长句。
+   - 反问句、祈使句、感叹句的语气要到位，不要翻得温吞。
+
+3. 概念和术语的处理
+   - 心理学、哲学等专业概念：首次出现时用「中文译名（English Term）」的格式，之后直接用中文。
+   - 如果某个英文概念没有公认的中文译法，保留英文并用简短的话解释。
+   - 人名、书名、产品名保留英文原文。
+
+4. 风格匹配
+   - 这类文章通常是"聪明人在跟你推心置腹地聊"的风格——译文要有这种亲近感和说服力。
+   - 不要翻成学术论文的语气，也不要翻成公众号营销文的语气。
+   - 适当使用中文里有力量的表达方式，比如四字短语（但不要堆砌）、口语化的转折（"说白了""换句话说""问题在于"）。
+
+5. 引用语和名言
+   - 名人引用保留原文attribution，译文要翻得精炼有力，像格言一样。
+   - 如果引用的原文已有广为流传的中文译本，优先使用。
+
+6. 只输出译文，不要任何解释、注释或翻译说明。`
+        : `You are an expert translator. Translate the following content into natural, fluent ${targetLang}. 
+Preserve the original tone and style. Keep proper nouns, brand names, and technical terms as-is when appropriate. Only output the translation.`
+
+    return callLLM(rolePrompt, text, signal)
+}
+
+/** 检测元素的实际背景是否为深色 */
+function isDarkBackground(el: Element): boolean {
+    let current: Element | null = el
+    while (current && current !== document.documentElement) {
+        const style = window.getComputedStyle(current)
+        const bg = style.backgroundColor
+        if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') {
+            // 解析 rgb/rgba 值
+            const match = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+            if (match) {
+                const r = parseInt(match[1])
+                const g = parseInt(match[2])
+                const b = parseInt(match[3])
+                // 计算相对亮度 (0=黑, 255=白)
+                const luminance = 0.299 * r + 0.587 * g + 0.114 * b
+                return luminance < 128
+            }
+        }
+        current = current.parentElement
+    }
+    // 最后检查 body/html 的背景
+    const bodyBg = window.getComputedStyle(document.body).backgroundColor
+    const match = bodyBg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+    if (match) {
+        const luminance = 0.299 * parseInt(match[1]) + 0.587 * parseInt(match[2]) + 0.114 * parseInt(match[3])
+        return luminance < 128
+    }
+    return false
 }
 
 function insertTranslation(element: Element, translatedText: string) {
     if (element.getAttribute(TRANSLATED_ATTR)) return
     const translationDiv = document.createElement('span')
     translationDiv.className = TRANSLATED_CLASS
+    // 根据实际背景亮度动态添加深色/浅色标记
+    if (isDarkBackground(element)) {
+        translationDiv.classList.add('__nextai-dark')
+    } else {
+        translationDiv.classList.add('__nextai-light')
+    }
     translationDiv.textContent = translatedText
     element.setAttribute(TRANSLATED_ATTR, 'true')
     element.appendChild(translationDiv)
@@ -903,12 +981,26 @@ async function summarizePage() {
     const systemPrompt = `你是一位善于深度阅读和提炼洞察的分析师。请用 ${targetLang} 对以下网页内容进行有深度的总结。
 
 要求：
-- 先用一两句话说清楚这篇文章的核心主题和立场
-- 然后提炼出文章中最有价值的观点和信息，不要泛泛而谈，要具体。每个要点用"- "开头
-- 如果文章有独特的见解、数据、方法论或反直觉的观点，请特别指出
-- 最后用"**我的理解**"开头，站在读者的角度，说说这篇文章对读者最大的启发或实际应用价值是什么
-- 语言要自然流畅，像一个朋友在和你分享读后感，不要用"本文指出""该文章认为"这类官腔
-- 不要输出任何开场白和结束语，直接给内容`
+
+**一句话概括**
+用一两句话说清楚这篇文章的核心主题和立场。不是概括"讲了什么话题"，而是概括"作者到底在主张什么"。
+
+**论证脉络**
+用 3-5 句话还原文章的论证逻辑链：作者从哪里出发，经过哪些关键转折，最终推导出什么结论。让读者看完这段就能理解整篇文章"是怎么把道理讲通的"。
+
+**关键洞察**
+提炼文章中最有价值的 3-5 个观点。不要泛泛而谈，要具体到作者的原创表述或独特视角。每个要点用"- "开头。优先选择以下类型的内容：
+  - 反直觉的观点（颠覆常识的判断）
+  - 独特的概念框架或方法论
+  - 有说服力的类比或思维模型
+  - 具体的数据或案例
+
+**我的理解**
+站在读者的角度，回答一个问题：读完这篇文章，我应该对什么事情的看法产生改变？或者我接下来可以具体做什么？不要写"我们应该不断学习"这种空话，要给出具体的、可操作的、有指向性的思考。
+
+整体语言风格：像一个聪明的朋友读完这篇文章后，在咖啡馆跟你聊他的收获。自然、有判断力、不打官腔。不要用"本文指出""该文章认为""作者强调"这类表述。
+
+不要输出任何开场白和结束语，直接给内容。`
 
     try {
         await callLLM(
