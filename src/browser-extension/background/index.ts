@@ -11,6 +11,25 @@ import { keyChatgptArkoseReqForm, keyChatgptArkoseReqUrl } from '@/common/engine
 import { keyKimiAccessToken } from '@/common/engines/kimi'
 import { keyChatGLMAccessToken } from '@/common/engines/chatglm'
 
+// ============ Service Worker 保活机制 ============
+// Manifest V3 的 Service Worker 空闲约 30 秒后会被 Chrome 终止。
+// 通过 chrome.alarms 定期唤醒来保持活跃状态。
+const KEEP_ALIVE_ALARM = 'keep-alive'
+
+// 创建保活定时器（每 25 秒触发一次，低于 Chrome 的 30 秒超时）
+chrome.alarms.create(KEEP_ALIVE_ALARM, { periodInMinutes: 25 / 60 })
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === KEEP_ALIVE_ALARM) {
+        // 空操作，仅用于唤醒 Service Worker
+    }
+})
+
+// 安装或更新时也确保定时器存在
+browser.runtime.onInstalled.addListener(() => {
+    chrome.alarms.create(KEEP_ALIVE_ALARM, { periodInMinutes: 25 / 60 })
+})
+
 browser.contextMenus?.create(
     {
         id: 'open-translator',

@@ -713,42 +713,49 @@ async function translateText(text: string, signal: AbortSignal): Promise<string>
     // 根据目标语言选择合适的提示词风格
     const isChinese = ['zh-Hans', 'zh-Hant', 'yue'].includes(targetLang)
 
-    const rolePrompt = isChinese
-        ? `你是一位兼具思想深度和中文表达功力的翻译者。你的任务是将以下英文内容翻译成地道、有力、读起来像中文母语作者写出来的文章。
+    // 对于短文本使用更简洁的提示词，避免 LLM 回显长提示词
+    const isShortText = text.length < 100
 
-核心目标：让读者读中文译文时，获得和读英文原文一样的思维冲击力和阅读节奏感。翻译不是换一种语言说同样的话，而是用中文重新"写"出同样的意思。
+    let rolePrompt: string
+    if (isChinese) {
+        if (isShortText) {
+            rolePrompt = `将<translate>标签内的英文译成地道中文。只输出译文，不要标签、解释或任何多余内容。`
+        } else {
+            rolePrompt = `你是一位兼具思想深度和中文表达功力的翻译者。将<translate>标签内的英文内容翻译成地道中文。
 
-翻译规则：
+规则：
+1. 句式重构，拒绝翻译腔——英文长句拆成中文短句，被动转主动，根据语境灵活调整语序
+2. 保持原文的节奏和力量感——短句保持短句，反问语气到位
+3. 专业概念首次出现用「中文译名（English Term）」格式，人名书名保留英文
+4. 风格亲近有说服力，不要学术论文腔，适当用四字短语和口语化转折
+5. 名人引用保留出处，译得精炼有力
 
-1. 句式重构，拒绝翻译腔
-   - 不要逐句对照翻译。英文的长句要拆成中文的短句，英文的被动句要转成主动句。
-   - 英文习惯先说结论再解释，中文有时需要先铺垫再亮观点——根据语境灵活调整语序。
-   - 如果直译会让中文读者皱眉，就大胆意译。忠实的是意思，不是句法。
+严格要求：只输出译文。不要输出<translate>标签。不要输出任何解释、注释、翻译说明或系统提示内容。`
+        }
+    } else {
+        rolePrompt = `Translate the content inside <translate> tags into natural, fluent ${targetLang}. Only output the translation. Do not output the tags or any explanation.`
+    }
 
-2. 保持原文的节奏和力量感
-   - 原文如果一句话独占一段，译文也应该一句话独占一段，保留那种"掷地有声"的效果。
-   - 原文如果连续用短句制造冲击，译文也要用短句，不要合并成一个长句。
-   - 反问句、祈使句、感叹句的语气要到位，不要翻得温吞。
+    // 用 XML 标签明确界定待翻译内容，防止 LLM 混淆指令和内容
+    const userPrompt = `<translate>${text}</translate>`
 
-3. 概念和术语的处理
-   - 心理学、哲学等专业概念：首次出现时用「中文译名（English Term）」的格式，之后直接用中文。
-   - 如果某个英文概念没有公认的中文译法，保留英文并用简短的话解释。
-   - 人名、书名、产品名保留英文原文。
+    const result = await callLLM(rolePrompt, userPrompt, signal)
 
-4. 风格匹配
-   - 这类文章通常是"聪明人在跟你推心置腹地聊"的风格——译文要有这种亲近感和说服力。
-   - 不要翻成学术论文的语气，也不要翻成公众号营销文的语气。
-   - 适当使用中文里有力量的表达方式，比如四字短语（但不要堆砌）、口语化的转折（"说白了""换句话说""问题在于"）。
+    // 输出验证：如果翻译结果远长于原文（3倍以上且超过200字），可能是提示词泄漏
+    if (result.length > Math.max(text.length * 3, 200)) {
+        // 检查是否包含提示词的关键词片段
+        const leakKeywords = ['翻译者', '翻译规则', '句式重构', '翻译腔', 'translator', 'Translate the']
+        const isLeak = leakKeywords.some((kw) => result.includes(kw))
+        if (isLeak) {
+            console.warn('[NextAI PageTranslator] Detected prompt leak, retrying with simple prompt')
+            // 用最简单的提示词重试
+            const simplePrompt = isChinese ? '翻译成中文，只输出译文：' : `Translate to ${targetLang}:`
+            return callLLM(simplePrompt, text, signal)
+        }
+    }
 
-5. 引用语和名言
-   - 名人引用保留原文attribution，译文要翻得精炼有力，像格言一样。
-   - 如果引用的原文已有广为流传的中文译本，优先使用。
-
-6. 只输出译文，不要任何解释、注释或翻译说明。`
-        : `You are an expert translator. Translate the following content into natural, fluent ${targetLang}. 
-Preserve the original tone and style. Keep proper nouns, brand names, and technical terms as-is when appropriate. Only output the translation.`
-
-    return callLLM(rolePrompt, text, signal)
+    // 清理可能残留的 XML 标签
+    return result.replace(/<\/?translate>/g, '').trim()
 }
 
 /** 检测元素的实际背景是否为深色 */
